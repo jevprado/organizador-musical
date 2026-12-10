@@ -21,11 +21,13 @@ export type TrackInfo = {
   previewUrl?: string;
   deezerUrl?: string;
   deezerAlbumId?: number;
+  /** Código internacional da gravação; liga a faixa do Deezer à do MusicBrainz. */
+  isrc?: string;
 };
 
 export type RawTag = {
   name: string;
-  /** Peso de 0 a 100, relativo à tag mais usada (padrão do Last.fm). */
+  /** Relevância da tag; a escala depende da fonte (Last.fm: 0–100, MusicBrainz: nº de votos). */
   count: number;
 };
 
@@ -38,7 +40,7 @@ export type GenreScore = {
   share: number;
 };
 
-export type GenreSource = "lastfm" | "deezer" | "none";
+export type GenreSource = "lastfm" | "musicbrainz" | "deezer" | "none";
 
 export type AnalysisResult = {
   track: TrackInfo;

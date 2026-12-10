@@ -168,6 +168,18 @@ export function normalizeText(s: string): string {
     .trim();
 }
 
+/**
+ * Para comparar nomes de artistas entre serviços: ignora pontuação e "&"/"and"/"e".
+ * "Racionais MC’s" (MusicBrainz) e "Racionais MC's" (Deezer) → "racionais mcs"
+ */
+export function normalizeName(s: string): string {
+  return normalizeText(s)
+    .replace(/\s*&\s*|\s+and\s+|\s+e\s+/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Converte uma tag livre na chave de um gênero conhecido, ou null se não for gênero. */
 export function toGenreKey(tag: string): string | null {
   const n = normalizeText(tag);
@@ -181,49 +193,69 @@ export function toGenreKey(tag: string): string | null {
 }
 
 export function genreLabel(key: string): string {
-  if (LABELS[key]) return LABELS[key];
-  return key.replace(/(^|[\s-])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase());
+  return LABELS[key] ?? titleCase(key);
 }
 
 /** Tags com peso abaixo disso costumam ser ruído (marcadas por pouquíssimas pessoas). */
 const MIN_COUNT = 5;
-/** Quanto as tags do artista valem em relação às tags da própria música. */
-const ARTIST_WEIGHT = 0.5;
 const MAX_GENRES = 5;
 
-/**
- * Combina tags da música e do artista, mantém só gêneros e devolve os
- * principais com peso relativo (somando 100).
- */
-export function rankGenres(trackTags: RawTag[], artistTags: RawTag[] = []): GenreScore[] {
-  const scores = new Map<string, number>();
+export type TagSource = {
+  tags: RawTag[];
+  /** Importância desta lista no resultado (ex.: música 1, artista 0.5). */
+  weight: number;
+  /**
+   * Lista curada de gêneros (ex.: "genres" do MusicBrainz): aceita gêneros fora da
+   * nossa lista. Tags livres (Last.fm, "tags" do MusicBrainz) passam pela lista.
+   */
+  trusted?: boolean;
+};
 
-  const add = (tags: RawTag[], weight: number) => {
+/**
+ * Combina várias listas de tags, mantém só gêneros e devolve os principais
+ * com peso relativo (somando 100). Os pesos de cada lista são normalizados
+ * para 0–100, pois cada fonte usa uma escala (Last.fm: 0–100; MusicBrainz: nº de votos).
+ */
+export function rankGenres(sources: TagSource[]): GenreScore[] {
+  const scores = new Map<string, number>();
+  const labels = new Map<string, string>();
+
+  for (const { tags, weight, trusted } of sources) {
+    const max = Math.max(0, ...tags.map((t) => t.count));
+    if (max === 0) continue;
     const seen = new Set<string>();
     for (const tag of tags) {
-      if (tag.count < MIN_COUNT) continue;
-      const key = toGenreKey(tag.name);
+      const count = (tag.count / max) * 100;
+      if (count < MIN_COUNT) continue;
+      const known = toGenreKey(tag.name);
+      const key = known ?? (trusted ? normalizeText(tag.name) : null);
       // Se duas tags viram o mesmo gênero (ex.: "hip hop" e "hip-hop"), conta só a primeira (maior).
       if (!key || seen.has(key)) continue;
       seen.add(key);
-      scores.set(key, (scores.get(key) ?? 0) + tag.count * weight);
+      scores.set(key, (scores.get(key) ?? 0) + count * weight);
+      if (!labels.has(key)) labels.set(key, known ? genreLabel(known) : titleCase(tag.name.trim()));
     }
-  };
-  add(trackTags, 1);
-  add(artistTags, ARTIST_WEIGHT);
+  }
 
   const top = [...scores.entries()].sort((a, b) => b[1] - a[1]).slice(0, MAX_GENRES);
   const total = top.reduce((sum, [, score]) => sum + score, 0);
   if (total === 0) return [];
 
-  return withShares(top.map(([key, score]) => ({ key, score })), total);
+  return withShares(
+    top.map(([key, score]) => ({ key, score, label: labels.get(key) ?? genreLabel(key) })),
+    total,
+  );
+}
+
+function titleCase(s: string): string {
+  return s.replace(/(^|[\s-])(\p{L})/gu, (_, sep: string, ch: string) => sep + ch.toUpperCase());
 }
 
 /** Distribui 100% entre os gêneros, arredondando sem perder pontos. */
-function withShares(items: { key: string; score: number }[], total: number): GenreScore[] {
-  const result = items.map(({ key, score }) => ({
+function withShares(items: { key: string; score: number; label: string }[], total: number): GenreScore[] {
+  const result = items.map(({ key, score, label }) => ({
     key,
-    label: genreLabel(key),
+    label,
     share: Math.round((score / total) * 100),
   }));
   const diff = 100 - result.reduce((sum, g) => sum + g.share, 0);
@@ -236,7 +268,7 @@ export function equalGenres(names: string[]): GenreScore[] {
   const unique = [...new Set(names)].slice(0, MAX_GENRES);
   if (unique.length === 0) return [];
   return withShares(
-    unique.map((name) => ({ key: normalizeText(name), score: 1 })),
+    unique.map((name) => ({ key: normalizeText(name), score: 1, label: name })),
     unique.length,
-  ).map((g, i) => ({ ...g, label: unique[i] }));
+  );
 }

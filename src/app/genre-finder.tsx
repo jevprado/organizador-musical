@@ -13,6 +13,7 @@ const EXAMPLES = [
 
 const SOURCE_LABEL = {
   lastfm: "Tags da comunidade Last.fm (música + artista)",
+  musicbrainz: "Gêneros votados pela comunidade MusicBrainz (música + artista)",
   deezer: "Gênero do álbum no Deezer",
   none: "",
 } as const;

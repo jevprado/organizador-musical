@@ -1,5 +1,5 @@
 import { cacheLife } from "next/cache";
-import { normalizeText } from "../genres";
+import { normalizeName } from "../genres";
 import type { TrackHint, TrackInfo } from "../types";
 import { fetchJson, UpstreamError } from "./http";
 
@@ -10,6 +10,7 @@ type DeezerTrack = {
   id: number;
   title: string;
   link: string;
+  isrc?: string;
   preview?: string;
   artist: { name: string };
   album: { id: number; title: string; cover_medium?: string; cover_big?: string };
@@ -26,6 +27,7 @@ function toTrackInfo(t: DeezerTrack): TrackInfo {
     previewUrl: t.preview || undefined,
     deezerUrl: t.link,
     deezerAlbumId: t.album.id,
+    isrc: t.isrc || undefined,
   };
 }
 
@@ -60,9 +62,9 @@ export async function searchDeezerTrack(query: string, artistHint?: string): Pro
   if (results.length === 0) return null;
 
   if (artistHint) {
-    const hint = normalizeText(artistHint);
+    const hint = normalizeName(artistHint);
     const match = results.find((t) => {
-      const name = normalizeText(t.artist.name);
+      const name = normalizeName(t.artist.name);
       return name === hint || name.includes(hint) || hint.includes(name);
     });
     if (match) return toTrackInfo(match);
